@@ -1,0 +1,49 @@
+#!/bin/bash
+# vibealive — control VibeAlive from the terminal (works over SSH).
+#   vibealive screen on    keep the screen on with the lid closed (for Parsec / screen sharing)
+#   vibealive screen off   turn the screen off when the lid is closed (SSH only)
+#   vibealive status       show current state
+set -euo pipefail
+
+DOMAIN=com.local.vibealive
+KEY=lidDisplayOff
+
+lid_closed() {
+    ioreg -r -k AppleClamshellState -d 4 | grep -q '"AppleClamshellState" = Yes'
+}
+
+screen_setting() {
+    # Default (unset) = screen off when lid closes.
+    [ "$(defaults read "$DOMAIN" "$KEY" 2>/dev/null || echo 1)" = "0" ] && echo on || echo off
+}
+
+usage() {
+    sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'
+    exit "${1:-0}"
+}
+
+case "${1:-status}" in
+  screen)
+    case "${2:-}" in
+      on)
+        defaults write "$DOMAIN" "$KEY" -bool false
+        caffeinate -u -t 2   # wake the display now so Parsec has something to show
+        echo "Screen: stays ON with the lid closed (Parsec ready)."
+        ;;
+      off)
+        defaults write "$DOMAIN" "$KEY" -bool true
+        if lid_closed; then pmset displaysleepnow; fi
+        echo "Screen: turns OFF when the lid is closed."
+        ;;
+      *) usage 1 ;;
+    esac
+    ;;
+  status)
+    echo "Screen with lid closed: $(screen_setting)"
+    lid_closed && echo "Lid: closed" || echo "Lid: open"
+    pmset -g | awk '/SleepDisabled/ {print "Sleep disabled: " ($2 == 1 ? "yes" : "no")}'
+    pgrep -qf 'VibeAlive.app/Contents/MacOS/VibeAlive' && echo "App: running" || echo "App: not running"
+    ;;
+  -h|--help|help) usage 0 ;;
+  *) usage 1 ;;
+esac
